@@ -1,0 +1,7 @@
+---
+base_packages:
+  - ca-certificates
+  - curl
+  - git
+  - vim-tiny
+base_timezone: UTC

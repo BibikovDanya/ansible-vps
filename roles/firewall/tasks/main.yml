@@ -1,0 +1,43 @@
+---
+- name: Install UFW
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+
+- name: Allow SSH through the firewall
+  community.general.ufw:
+    rule: allow
+    port: "{{ ssh_port }}"
+    proto: tcp
+
+# Keep the port we are currently connected through open until the new SSH
+# setup has been verified. UFW starts denying everything except ssh_port, and
+# without this a failure in the ssh role (before the new port is live) would
+# lock us out of the server.
+- name: Keep the current SSH port open during the transition
+  community.general.ufw:
+    rule: allow
+    port: "{{ ansible_port | default(22) }}"
+    proto: tcp
+  when: (ansible_port | default(22) | int) != (ssh_port | int)
+
+- name: Allow additional TCP ports
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop: "{{ firewall_allowed_tcp_ports }}"
+
+- name: Set incoming traffic default to deny
+  community.general.ufw:
+    direction: incoming
+    policy: deny
+
+- name: Set outgoing traffic default to allow
+  community.general.ufw:
+    direction: outgoing
+    policy: allow
+
+- name: Enable UFW
+  community.general.ufw:
+    state: enabled

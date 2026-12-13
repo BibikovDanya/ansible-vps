@@ -1,0 +1,5 @@
+---
+# Overridden by group_vars/vps_servers.yml. Keep a literal fallback so the role
+# also works on its own (a self-reference such as "{{ ssh_port }}" would loop).
+ssh_port: 22
+firewall_allowed_tcp_ports: []

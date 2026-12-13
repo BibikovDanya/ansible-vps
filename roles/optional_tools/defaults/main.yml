@@ -1,0 +1,3 @@
+---
+install_docker: false
+install_neovim: false

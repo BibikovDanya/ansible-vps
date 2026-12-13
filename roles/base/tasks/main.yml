@@ -1,0 +1,43 @@
+---
+- name: Refresh apt package metadata and apply safe upgrades
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+    upgrade: safe
+
+- name: Install base packages
+  ansible.builtin.apt:
+    name: "{{ base_packages }}"
+    state: present
+
+- name: Set system timezone
+  community.general.timezone:
+    name: "{{ base_timezone }}"
+
+- name: Create the admin account
+  ansible.builtin.user:
+    name: "{{ admin_user }}"
+    groups: sudo
+    append: true
+    shell: /bin/bash
+    create_home: true
+
+- name: Install admin SSH keys
+  ansible.posix.authorized_key:
+    user: "{{ admin_user }}"
+    # Provide an explicit path so the module also works in --check mode, where
+    # the account may not exist yet and cannot be resolved via getpwnam().
+    path: "/home/{{ admin_user }}/.ssh/authorized_keys"
+    key: "{{ item }}"
+    state: present
+  loop: "{{ admin_authorized_keys }}"
+
+- name: Configure passwordless sudo for the admin account
+  ansible.builtin.copy:
+    content: "{{ admin_user }} ALL=(ALL:ALL) NOPASSWD: ALL\n"
+    dest: "/etc/sudoers.d/90-{{ admin_user }}"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: "/usr/sbin/visudo -cf %s"
+  when: admin_sudo_nopasswd | bool

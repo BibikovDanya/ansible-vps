@@ -1,0 +1,10 @@
+# macOS metadata
+.DS_Store
+
+# Local inventory with real hosts and key paths
+inventory/hosts.ini
+
+# Ansible leftovers
+*.retry
+*.log
+.ansible/

@@ -1,0 +1,61 @@
+---
+- name: Prepare Ubuntu VPS
+  hosts: vps_servers
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: Ensure this playbook is running on Ubuntu
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == "Ubuntu"
+        fail_msg: "This starter playbook currently supports Ubuntu only."
+
+    - name: Require an admin SSH key before changing the server
+      ansible.builtin.assert:
+        that:
+          - admin_authorized_keys | length > 0
+        fail_msg: "Add a public key to admin_authorized_keys before the first run."
+
+  roles:
+    - role: base
+      tags: [base]
+    - role: firewall
+      tags: [firewall]
+    - role: ssh
+      tags: [ssh]
+    - role: fail2ban
+      tags: [fail2ban]
+    - role: unattended_upgrades
+      tags: [updates]
+    - role: optional_tools
+      tags: [optional_tools]
+
+  post_tasks:
+    - name: Apply pending handlers before checking the new SSH port
+      ansible.builtin.meta: flush_handlers
+
+    # Fails loudly instead of silently leaving you on a port the provider
+    # firewall does not allow. Keep the provider console open on the first run.
+    - name: Verify that the new SSH port accepts connections
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: "{{ ssh_port }}"
+        timeout: 30
+      delegate_to: localhost
+      become: false
+      when:
+        - ssh_port | int != ansible_port | int
+        - "'all' in ansible_run_tags or 'ssh' in ansible_run_tags"
+
+    # Only reached after the new port answered, so it is safe to drop the
+    # temporary rule that kept the old port open during the transition.
+    - name: Close the previous SSH port after the new port is verified
+      community.general.ufw:
+        rule: allow
+        port: "{{ ansible_port | default(22) }}"
+        proto: tcp
+        delete: true
+      when:
+        - ssh_port | int != ansible_port | int
+        - "'all' in ansible_run_tags or 'ssh' in ansible_run_tags"

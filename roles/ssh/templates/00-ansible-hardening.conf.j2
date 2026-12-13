@@ -1,0 +1,9 @@
+Port {{ ssh_port }}
+PubkeyAuthentication yes
+PasswordAuthentication {{ ssh_password_authentication }}
+PermitRootLogin {{ ssh_permit_root_login }}
+AllowUsers {{ ssh_allow_users }}
+MaxAuthTries {{ ssh_max_auth_tries }}
+ClientAliveInterval {{ ssh_client_alive_interval }}
+KbdInteractiveAuthentication no
+X11Forwarding no

@@ -1,0 +1,80 @@
+---
+- name: Require an admin SSH key before hardening SSH
+  ansible.builtin.assert:
+    that:
+      - admin_authorized_keys | length > 0
+    fail_msg: >-
+      Add at least one public key to admin_authorized_keys before applying the
+      ssh role. This prevents disabling password and root login before key access
+      is prepared.
+
+- name: Check that the admin account already has an authorized_keys file
+  ansible.builtin.stat:
+    path: "/home/{{ admin_user }}/.ssh/authorized_keys"
+  register: ssh_admin_keys
+
+- name: Refuse to harden SSH without verified key access
+  ansible.builtin.assert:
+    that:
+      - ssh_admin_keys.stat.exists
+    fail_msg: >-
+      {{ admin_user }} has no authorized_keys. Run the base role first so key
+      access is in place before password and root login are disabled.
+
+# Ubuntu 22.10+ runs sshd behind ssh.socket. With socket activation the Port
+# directive from sshd_config is only re-read by sshd-socket-generator after
+# `systemctl daemon-reload`, and the listening socket must be restarted too.
+# A plain `service ssh restart` therefore leaves sshd on the old port and can
+# lock you out once UFW denies the old port. Disable socket activation so
+# ssh.service binds the configured port directly, as the rest of this role
+# expects.
+- name: Check whether SSH uses systemd socket activation
+  ansible.builtin.stat:
+    path: /lib/systemd/system/ssh.socket
+  register: ssh_socket_unit
+
+# Disable (and thereby daemon-reload) first: this also removes the
+# ssh.service.requires/ssh.socket dependency. Only after that is it safe to
+# stop the socket without stopping ssh.service and the current session.
+- name: Disable SSH socket activation at boot
+  ansible.builtin.systemd_service:
+    name: ssh.socket
+    enabled: false
+  when: ssh_socket_unit.stat.exists
+
+- name: Stop the SSH socket
+  ansible.builtin.systemd_service:
+    name: ssh.socket
+    state: stopped
+  when: ssh_socket_unit.stat.exists
+
+# Start the service (not just enable it) so a listener is up for the rest of
+# the play, and so systemd creates /run/sshd via RuntimeDirectory. Without
+# this, a failure later in the role leaves the host with no sshd listening.
+- name: Start and enable ssh.service when socket activation is disabled
+  ansible.builtin.systemd_service:
+    name: ssh
+    enabled: true
+    state: started
+  when: ssh_socket_unit.stat.exists
+
+# `sshd -t` (used by the template validation below) needs the privilege
+# separation directory. It is normally created by ssh.service, but ensure it
+# explicitly so validation never fails on it.
+- name: Ensure the sshd privilege separation directory exists
+  ansible.builtin.file:
+    path: /run/sshd
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure SSH hardening
+  ansible.builtin.template:
+    src: 00-ansible-hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-ansible-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: "/usr/sbin/sshd -t -f %s"
+  notify: Restart SSH
