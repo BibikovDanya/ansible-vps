@@ -2,11 +2,12 @@
 - name: Require an admin SSH key before hardening SSH
   ansible.builtin.assert:
     that:
-      - admin_authorized_keys | length > 0
+      - admin_authorized_keys | reject('equalto', '') | list | length > 0
     fail_msg: >-
-      Add at least one public key to admin_authorized_keys before applying the
-      ssh role. This prevents disabling password and root login before key access
-      is prepared.
+      Could not read the admin public key from {{ admin_public_key_file }}. Put
+      the .pub file next to the private key from ansible_ssh_private_key_file,
+      or override admin_authorized_keys. This prevents disabling password and
+      root login before key access is prepared.
 
 - name: Check that the admin account already has an authorized_keys file
   ansible.builtin.stat:

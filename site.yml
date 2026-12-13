@@ -14,8 +14,11 @@
     - name: Require an admin SSH key before changing the server
       ansible.builtin.assert:
         that:
-          - admin_authorized_keys | length > 0
-        fail_msg: "Add a public key to admin_authorized_keys before the first run."
+          - admin_authorized_keys | reject('equalto', '') | list | length > 0
+        fail_msg: >-
+          Could not read the admin public key from {{ admin_public_key_file }}.
+          Put the .pub file next to the private key from
+          ansible_ssh_private_key_file, or override admin_authorized_keys.
 
   roles:
     - role: base
@@ -48,8 +51,34 @@
         - ssh_port | int != ansible_port | int
         - "'all' in ansible_run_tags or 'ssh' in ansible_run_tags"
 
-    # Only reached after the new port answered, so it is safe to drop the
-    # temporary rule that kept the old port open during the transition.
+    # A listening port does not prove that key authentication works: a wrong
+    # key, ownership or mode on authorized_keys would still lock us out once the
+    # old port is closed. Log in as the admin account over the new port first.
+    - name: Verify that the admin account can log in over the new SSH port
+      ansible.builtin.command: >-
+        ssh -p {{ ssh_port | quote }}
+        -o BatchMode=yes
+        -o StrictHostKeyChecking=accept-new
+        -o ConnectTimeout=10
+        {% if hostvars[inventory_hostname].ansible_ssh_private_key_file is defined %}
+        -i {{ hostvars[inventory_hostname].ansible_ssh_private_key_file | quote }}
+        -o IdentitiesOnly=yes
+        {% endif %}
+        {{ admin_user | quote }}@{{ hostvars[inventory_hostname].ansible_host | quote }}
+        true
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      register: ssh_login_check
+      until: ssh_login_check.rc == 0
+      retries: 5
+      delay: 3
+      when:
+        - ssh_port | int != ansible_port | int
+        - "'all' in ansible_run_tags or 'ssh' in ansible_run_tags"
+
+    # Only reached after the new port answered and key login succeeded, so it
+    # is safe to drop the temporary rule that kept the old port open.
     - name: Close the previous SSH port after the new port is verified
       community.general.ufw:
         rule: allow

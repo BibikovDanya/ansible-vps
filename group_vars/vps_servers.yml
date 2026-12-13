@@ -1,0 +1,31 @@
+---
+# Change these values before running the playbook.
+admin_user: ansible-admin
+# The admin key is read from the local <private key>.pub file, so no key is
+# committed. Override admin_authorized_keys for extra keys.
+admin_public_key_file: "{{ ansible_ssh_private_key_file ~ '.pub' }}"
+admin_authorized_keys:
+  - "{{ (lookup('file', admin_public_key_file, errors='ignore') or '') | trim }}"
+admin_sudo_nopasswd: true
+
+# Set ssh_port to the NEW SSH port you want to use (this example uses 43919).
+# Open this port in your VPS provider's firewall before the first run.
+ssh_port: 43919
+ssh_password_authentication: "no"
+ssh_permit_root_login: "no"
+ssh_allow_users: "{{ admin_user }}"
+ssh_max_auth_tries: 3
+ssh_client_alive_interval: 300
+
+# Connection values are derived from the target state, so the login user and
+# port are not duplicated in inventory. On the first run against a fresh VPS
+# these must be overridden: -e ansible_user=root -e ansible_port=22.
+ansible_user: "{{ admin_user }}"
+ansible_port: "{{ ssh_port }}"
+
+# Additional incoming TCP ports for this host/profile, e.g. [80, 443].
+firewall_allowed_tcp_ports: []
+
+# Optional tools. Enable per host when needed.
+install_docker: false
+install_neovim: false
