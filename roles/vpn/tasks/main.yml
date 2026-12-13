@@ -1,0 +1,72 @@
+---
+- name: Require a VPN SSH key before creating the VPN account
+  ansible.builtin.assert:
+    that:
+      - vpn_authorized_keys | reject('equalto', '') | list | length > 0
+    fail_msg: >-
+      Could not read the VPN public key from {{ vpn_public_key_file }}.
+      Generate a dedicated key pair first:
+      ssh-keygen -t ed25519 -f {{ vpn_ssh_private_key_file }} -C {{ vpn_user }}-vpn,
+      or override vpn_public_key_file / vpn_authorized_keys.
+  when: vpn_enabled | bool
+
+- name: Create the VPN account
+  ansible.builtin.user:
+    name: "{{ vpn_user }}"
+    groups: sudo
+    append: true
+    shell: /bin/bash
+    create_home: true
+  when: vpn_enabled | bool
+
+- name: Install VPN SSH keys
+  ansible.posix.authorized_key:
+    user: "{{ vpn_user }}"
+    # Provide an explicit path so the module also works in --check mode, where
+    # the account may not exist yet and cannot be resolved via getpwnam().
+    path: "/home/{{ vpn_user }}/.ssh/authorized_keys"
+    key: "{{ item }}"
+    state: present
+  loop: "{{ vpn_authorized_keys }}"
+  when: vpn_enabled | bool
+
+- name: Configure passwordless sudo for the VPN account
+  ansible.builtin.copy:
+    content: "{{ vpn_user }} ALL=(ALL:ALL) NOPASSWD: ALL\n"
+    dest: "/etc/sudoers.d/90-{{ vpn_user }}"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: "/usr/sbin/visudo -cf %s"
+  when:
+    - vpn_enabled | bool
+    - vpn_sudo_nopasswd | bool
+
+- name: Remove passwordless sudo for the VPN account when disabled
+  ansible.builtin.file:
+    path: "/etc/sudoers.d/90-{{ vpn_user }}"
+    state: absent
+  when:
+    - vpn_enabled | bool
+    - not (vpn_sudo_nopasswd | bool)
+
+# Amnezia uses Docker. The docker group is created by optional_tools, so only
+# add the VPN account when Docker is already present instead of installing it
+# here twice.
+- name: Check whether the docker group exists
+  ansible.builtin.command: getent group docker
+  register: vpn_docker_group
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: vpn_enabled | bool
+
+- name: Add the VPN account to the docker group
+  ansible.builtin.user:
+    name: "{{ vpn_user }}"
+    groups: docker
+    append: true
+  when:
+    - vpn_enabled | bool
+    - vpn_docker_group is defined
+    - (vpn_docker_group.rc | default(1)) == 0

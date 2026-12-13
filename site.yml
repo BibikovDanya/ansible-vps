@@ -20,6 +20,17 @@
           Put the .pub file next to the private key from
           ansible_ssh_private_key_file, or override admin_authorized_keys.
 
+    - name: Require a VPN SSH key before creating the VPN account
+      ansible.builtin.assert:
+        that:
+          - vpn_authorized_keys | reject('equalto', '') | list | length > 0
+        fail_msg: >-
+          Could not read the VPN public key from {{ vpn_public_key_file }}.
+          Generate a dedicated key pair first:
+          ssh-keygen -t ed25519 -f {{ vpn_ssh_private_key_file }} -C {{ vpn_user }}-vpn,
+          or set vpn_enabled: false until the key exists.
+      when: vpn_enabled | bool
+
   roles:
     - role: base
       tags: [base]
@@ -33,6 +44,8 @@
       tags: [updates]
     - role: optional_tools
       tags: [optional_tools]
+    - role: vpn
+      tags: [vpn]
 
   post_tasks:
     - name: Apply pending handlers before checking the new SSH port

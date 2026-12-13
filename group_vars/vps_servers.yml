@@ -13,7 +13,7 @@ admin_sudo_nopasswd: true
 ssh_port: 43919
 ssh_password_authentication: "no"
 ssh_permit_root_login: "no"
-ssh_allow_users: "{{ admin_user }}"
+ssh_allow_users: "{{ ([admin_user, vpn_user] if vpn_enabled | bool else [admin_user]) | join(' ') }}"
 ssh_max_auth_tries: 3
 ssh_client_alive_interval: 300
 
@@ -23,9 +23,25 @@ ssh_client_alive_interval: 300
 ansible_user: "{{ admin_user }}"
 ansible_port: "{{ ssh_port }}"
 
-# Additional incoming TCP ports for this host/profile, e.g. [80, 443].
-firewall_allowed_tcp_ports: []
+# VPN (Amnezia). The vpn role creates a separate deployment account for the
+# Amnezia app and gives it passwordless sudo. Generate the dedicated key pair
+# on the control machine before enabling the role:
+#   ssh-keygen -t ed25519 -f ~/.ssh/amnezia -C amnezia-vpn
+vpn_enabled: true
+vpn_user: amnezia
+vpn_ssh_private_key_file: "{{ ansible_ssh_private_key_file | dirname }}/amnezia"
+vpn_public_key_file: "{{ vpn_ssh_private_key_file ~ '.pub' }}"
+vpn_authorized_keys:
+  - "{{ (lookup('file', vpn_public_key_file, errors='ignore') or '') | trim }}"
+vpn_sudo_nopasswd: true
+vpn_udp_ports: [51820, 500, 4500, 1194]
+vpn_tcp_ports: [443]
+
+# Additional incoming ports for this host/profile. VPN ports are included while
+# vpn_enabled is true; add application ports to the same expressions.
+firewall_allowed_tcp_ports: "{{ vpn_tcp_ports if vpn_enabled | bool else [] }}"
+firewall_allowed_udp_ports: "{{ vpn_udp_ports if vpn_enabled | bool else [] }}"
 
 # Optional tools. Enable per host when needed.
-install_docker: false
-install_neovim: false
+install_docker: true
+install_neovim: true

@@ -1,0 +1,18 @@
+---
+# The VPN account is used by the Amnezia app over SSH. It needs a key and
+# passwordless sudo, because Amnezia installs Docker containers and configures
+# the network on the host.
+vpn_enabled: false
+vpn_user: amnezia
+vpn_sudo_nopasswd: true
+
+# The public key is read from the local machine, so no key is committed. The
+# matching private key is the one you load into the Amnezia app.
+vpn_ssh_private_key_file: "{{ ansible_ssh_private_key_file | dirname }}/amnezia"
+vpn_public_key_file: "{{ vpn_ssh_private_key_file ~ '.pub' }}"
+vpn_authorized_keys:
+  - "{{ (lookup('file', vpn_public_key_file, errors='ignore') or '') | trim }}"
+
+# Typical Amnezia protocol ports. Keep them in sync with the provider firewall.
+vpn_udp_ports: [51820, 500, 4500, 1194]
+vpn_tcp_ports: [443]
